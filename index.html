@@ -29,7 +29,7 @@
 <div class="grid">
 <div class="field full"><label>PREPARED FOR (OPTIONAL)</label><input id="recipient" type="text" placeholder="Affiliate / client name"></div>
 <div class="field"><label>PRICING METHOD</label><select id="method"><option value="official">Official route rate</option><option value="distance">Distance pricing</option><option value="manual">Manual base fare</option></select></div>
-<div class="field"><label>VEHICLE</label><select id="vehicle"><option>Sedan (1-3)</option><option>SUV - GMC Yukon / Chevrolet Suburban</option><option>Luxury SUV - Cadillac Escalade</option></select></div>
+<div class="field"><label>VEHICLE</label><select id="vehicle"><option>Sedan (1-3)</option><option>SUV - GMC Yukon / Chevrolet Suburban</option><option>Luxury SUV - Cadillac Escalade</option><option>Mercedes Sprinter</option></select></div>
 <div class="field full" id="routeWrap"><label>OFFICIAL ROUTE</label><input id="routeSearch" class="route-search" type="search" placeholder="Search airport, city or hotel..." autocomplete="off"><select id="route"><option value="">Select official route</option><option value="0">Toronto Pearson Airport (YYZ) → Airport Marriott Hotel (Toronto)</option>
 <option value="1">Toronto Pearson Airport (YYZ) → Westin Airport Hotel (Toronto)</option>
 <option value="2">Toronto Pearson Airport (YYZ) → Sheraton Airport Hotel & Conference Centre (Toronto</option>
@@ -213,7 +213,7 @@
 <div class="field"><label>PASSENGERS (OPTIONAL)</label><input type="number" id="pax" min="1" max="30" step="1" placeholder="e.g. 2"></div>
 <div class="field"><label>LUGGAGE (OPTIONAL)</label><input type="number" id="bags" min="0" max="40" step="1" placeholder="e.g. 2"></div>
 <div class="field full"><label>FLIGHT / CLIENT REFERENCE (OPTIONAL)</label><input type="text" id="clientRef" maxlength="80" placeholder="e.g. AC789, affiliate reference, event name"></div>
-<div class="field"><label>WAITING MINUTES</label><input type="number" id="wait" min="0" value="0"></div>
+<div class="field"><label>WAITING MINUTES</label><input type="number" id="wait" min="0" value="0"></div><div class="field"><label>WAITING GRACE</label><select id="waitingGrace"><option value="15">15 min · Hotel / other</option><option value="45">45 min · Domestic airport</option><option value="60">60 min · International airport</option><option value="0">No grace</option></select></div>
 <div class="field"><label>AIRPORT FEE</label><select id="airportMode"><option value="no">Do not add</option><option value="yes">Add airport fee</option></select></div>
 <div class="field"><label>AIRPORT FEE AMOUNT</label><input type="number" id="airport" min="0" step="0.01" value="17.25"></div>
 <div class="field"><label>MEET &amp; GREET</label><select id="meetMode"><option value="no">Do not add</option><option value="yes">Add Meet &amp; Greet</option></select></div>
@@ -222,7 +222,7 @@
 <div class="field"><label>PARKING</label><input type="number" id="parking" min="0" step="0.01" value="0"></div>
 <div class="field"><label>DISCOUNT %</label><input type="number" id="discount" min="0" max="100" step="0.1" value="0"></div>
 <div class="field"><label>GRATUITY %</label><input type="number" id="gratuity" min="0" max="100" step="0.1" value="0"></div>
-<div class="field"><label>HST</label><select id="tax"><option value="yes">Add 13% HST</option><option value="no">Do not add HST</option></select></div>
+<div class="field"><label>HST</label><select id="tax"><option value="yes">Add 13% HST</option><option value="no">Do not add HST</option></select></div><div class="field"><label>HST ON GRATUITY</label><select id="taxGratuity"><option value="no">Exclude gratuity from HST</option><option value="yes">Include gratuity in HST</option></select></div>
 </div>
 <div class="actions"><button type="button" class="primary" id="calculateBtn">Calculate Quote</button><button type="button" class="light" id="resetBtn">Reset</button></div>
 </div>
@@ -254,9 +254,15 @@ function el(id){return document.getElementById(id);}
 function num(id){var n=parseFloat(el(id).value);return isNaN(n)?0:n;}
 function money(v){return '$'+Number(v||0).toFixed(2);}
 function message(t){var s=el('status');s.textContent=t;s.className='status show';window.setTimeout(function(){s.className='status';},2600);}
-function vehicleClass(v){v=String(v||'').toLowerCase();if(v.indexOf('escalade')>-1||v.indexOf('luxury')>-1)return'luxury';if(v.indexOf('yukon')>-1||v.indexOf('suburban')>-1||v==='suv')return'suv';return'sedan';}
+function vehicleClass(v){v=String(v||'').toLowerCase();if(v.includes('escalade')||v.includes('luxury'))return'luxury';if(v.includes('sprinter')||v.includes('van'))return'sprinter';if(['suv','yukon','suburban','denali'].some(function(k){return v.includes(k);}))return'suv';return'sedan';}
 function routeBase(r,v){if(!r)return 0;var c=vehicleClass(v);if(c==='luxury')return Number(r.luxurySuv||0);if(c==='suv')return Number(r.suv||0);return Number(r.sedan||0);}
-function distanceBase(v,km){var c=vehicleClass(v),base=c==='luxury'?100:(c==='suv'?80:65),rate;if(km<=0)return 0;if(km<=25)return base;rate=c==='luxury'?3:(c==='suv'?2.85:2.25);return Math.max(base,km*rate);}
+function cents(value){return Math.round((value+1e-9)*100)/100;}
+function distanceBase(v,km){var c=vehicleClass(v);if(!(km>0&&km<=600))throw new Error('Distance must be 0–600 km; use a manual negotiated fare beyond this range.');if(c==='sprinter')return cents(Math.max(100,km*3.4));var tier={luxury:[90,3,2.9],suv:[80,3,2.85],sedan:[70,2.85,2.65]}[c];return cents(tier[0]+Math.max(0,Math.min(km,100)-25)*tier[1]+Math.max(0,km-100)*tier[2]);}
+function quoteComponents(one,roundTrip,minutes,grace,airport,meet,tolls,parking,discountPct,gratuityPct,taxEnabled,taxGratuity){
+ var transport=cents(one*(roundTrip?2:1)),waiting=cents(Math.max(0,minutes-grace)/60*85);airport=cents(airport);meet=cents(meet);tolls=cents(tolls);parking=cents(parking);
+ var pre=cents(transport+waiting+meet),discount=cents(pre*discountPct/100),service=cents(Math.max(0,pre-discount)),fees=cents(airport+tolls+parking),gratuity=cents(service*gratuityPct/100),tax=taxEnabled?cents((service+fees+(taxGratuity?gratuity:0))*0.13):0;
+ return {transport:transport,waiting:waiting,airport:airport,meet:meet,tolls:tolls,parking:parking,discount:discount,gratuity:gratuity,tax:tax,total:cents(service+fees+gratuity+tax)};
+}
 function selectedRoute(){var raw=el('route').value;if(raw==='')return null;var i=parseInt(raw,10);return (!isNaN(i)&&ROUTES[i])?ROUTES[i]:null;}
 function mapsKey(){return String((window.ITSRIDE_CONFIG&&window.ITSRIDE_CONFIG.googleMapsApiKey)||'').trim();}
 function distanceState(text,kind){var n=el('distanceState');n.textContent=text;n.className='distance-state'+(kind?' '+kind:'');}
@@ -309,8 +315,11 @@ function validationError(showMessage){
  if(method==='official'&&!r){msg='Please select an official route.';bad='routeWrap';}
  else if((method==='distance'||method==='manual')&&!from){msg='Please enter the FROM address.';bad='fromWrap';}
  else if((method==='distance'||method==='manual')&&!to){msg='Please enter the TO address.';bad='toWrap';}
+ else if(method==='official'&&vehicleClass(el('vehicle').value)==='sprinter'){msg='Choose distance pricing or a negotiated Sprinter fare.';bad='routeWrap';}
+ else if(method==='distance'&&km>600){msg='For distances over 600 km, enter a negotiated manual fare.';bad='kmWrap';}
  else if(method==='distance'&&km<=0){msg='Please calculate the driving distance first.';bad='kmWrap';}
  else if(method==='manual'&&manual<=0){msg='Please enter a manual one-way base fare greater than $0.';bad='manualWrap';}
+ if(!msg&&(['wait','airport','meet','tolls','parking','discount','gratuity'].some(function(k){return num(k)<0;})||num('discount')>100||num('gratuity')>100)){msg='Enter non-negative amounts and percentages between 0 and 100.';}
  if(bad&&showMessage&&el(bad))el(bad).classList.add('invalid');if(msg&&showMessage)message(msg);return msg;
 }
 function renderIncomplete(){
@@ -323,10 +332,8 @@ function calculate(showValidation){
  var method=el('method').value,r=selectedRoute(),v=el('vehicle').value,trip=el('trip').value,km=Math.max(0,num('km')),manual=Math.max(0,num('manual'));
  if(validationError(!!showValidation)){renderIncomplete();return null;}
  var one=method==='official'?routeBase(r,v):(method==='distance'?distanceBase(v,km):manual);
- var transport=one*(trip==='Round trip'?2:1),c=vehicleClass(v),waitRate=c==='luxury'?120:(c==='suv'?100:85);
- var waiting=Math.max(0,num('wait')-OPTIONS.waitingGrace)/60*waitRate;
- var airport=el('airportMode').value==='yes'?num('airport'):0,meet=el('meetMode').value==='yes'?num('meet'):0,tolls=num('tolls'),parking=num('parking');
- var service0=transport+waiting+meet,discount=service0*num('discount')/100,service=Math.max(0,service0-discount),fees=airport+tolls+parking,gratuity=service*num('gratuity')/100,tax=el('tax').value==='yes'?(service+fees)*OPTIONS.hst:0,total=service+fees+gratuity+tax;
+ var z=quoteComponents(one,trip==='Round trip',num('wait'),num('waitingGrace'),el('airportMode').value==='yes'?num('airport'):0,el('meetMode').value==='yes'?num('meet'):0,num('tolls'),num('parking'),num('discount'),num('gratuity'),el('tax').value==='yes',el('taxGratuity').value==='yes');
+ var transport=z.transport,waiting=z.waiting,airport=z.airport,meet=z.meet,tolls=z.tolls,parking=z.parking,discount=z.discount,gratuity=z.gratuity,tax=z.tax,total=z.total;
  var from,to;if(method==='official'){from=r.origin;to=r.destination;}else{from=el('customFrom').value.trim();to=el('customTo').value.trim();}
  Q={method:method,r:r,v:v,trip:trip,km:km,transport:transport,waiting:waiting,airport:airport,meet:meet,tolls:tolls,parking:parking,discount:discount,gratuity:gratuity,tax:tax,total:total,from:from,to:to,recipient:el('recipient').value.trim(),serviceDate:el('serviceDate').value,pickupTime:el('pickupTime').value,pax:el('pax').value,bags:el('bags').value,clientRef:el('clientRef').value.trim(),quoteRef:QUOTE_REF};
  el('total').textContent=money(total);el('from').textContent=from;el('to').textContent=to;renderMeta(Q);
@@ -340,7 +347,7 @@ function methodChanged(){
 }
 function swapAddresses(){var a=el('customFrom').value,b=el('customTo').value,aSelected=ADDRESS_SELECTED.customFrom,bSelected=ADDRESS_SELECTED.customTo;setAddressValue('customFrom',b,bSelected);setAddressValue('customTo',a,aSelected);markDistanceStale();maybeCalculateSelectedDistance();}
 function resetCalc(){
- var ids=['wait','tolls','parking','discount','gratuity'];for(var i=0;i<ids.length;i++)el(ids[i]).value=0;el('km').value='';el('manual').value='';setAddressValue('customFrom','',false);setAddressValue('customTo','',false);el('serviceDate').value='';el('pickupTime').value='';el('pax').value='';el('bags').value='';el('clientRef').value='';el('airportMode').value='no';el('meetMode').value='no';el('trip').value='One way';el('route').value='';el('routeSearch').value='';QUOTE_REF=makeQuoteRef();DISTANCE_REQUEST++;configureDistanceField();clearValidation();filterRoutes();calculate(false);renderMeta(null);
+ var ids=['wait','tolls','parking','discount','gratuity'];for(var i=0;i<ids.length;i++)el(ids[i]).value=0;el('km').value='';el('manual').value='';setAddressValue('customFrom','',false);setAddressValue('customTo','',false);el('serviceDate').value='';el('pickupTime').value='';el('pax').value='';el('bags').value='';el('clientRef').value='';el('airportMode').value='no';el('meetMode').value='no';el('trip').value='One way';el('waitingGrace').value='15';el('taxGratuity').value='no';el('route').value='';el('routeSearch').value='';QUOTE_REF=makeQuoteRef();DISTANCE_REQUEST++;configureDistanceField();clearValidation();filterRoutes();calculate(false);renderMeta(null);
 }
 function filterRoutes(){var q=el('routeSearch').value.toLowerCase().trim(),sel=el('route'),current=sel.value,opts=sel.options;for(var i=1;i<opts.length;i++){var idx=parseInt(opts[i].value,10),r=ROUTES[idx],txt=(r.origin+' '+r.destination).toLowerCase();opts[i].hidden=q && txt.indexOf(q)===-1;}if(current!==''&&opts[sel.selectedIndex]&&opts[sel.selectedIndex].hidden)sel.value='';calculate(false);}
 function quoteText(){if(!ensureQuote())return '';var nl=String.fromCharCode(10),s='itsRide Limo Toronto'+nl+'CHAUFFEUR SERVICE QUOTATION'+nl+'Quote Ref: '+Q.quoteRef+nl+nl;if(Q.recipient)s+='Prepared for: '+Q.recipient+nl+nl;s+='FROM: '+Q.from+nl+'TO: '+Q.to+nl+'Vehicle: '+Q.v+nl+'Service: '+Q.trip+nl;if(Q.serviceDate)s+='Service Date: '+fmtDate(Q.serviceDate)+nl;if(Q.pickupTime)s+='Pickup Time: '+fmtTime(Q.pickupTime)+nl;if(Q.pax)s+='Passengers: '+Q.pax+nl;if(Q.bags!=='')s+='Luggage: '+Q.bags+nl;if(Q.clientRef)s+='Flight / Reference: '+Q.clientRef+nl;s+=nl;var rows=quoteRows();for(var i=0;i<rows.length;i++)s+=rows[i][0]+': '+(rows[i][1]<0?'-'+money(Math.abs(rows[i][1])):money(rows[i][1]))+nl;s+=nl+'TOTAL: '+money(Q.total)+' CAD'+nl+nl+'Subject to vehicle availability and final itinerary confirmation.'+nl+nl+'itsRide Limo Toronto'+nl+'647-328-5423'+nl+'info@itsridelimo.com'+nl+'www.itsridelimo.com'+nl+'Ride with Pride';return s;}
@@ -363,7 +370,7 @@ function saveBlob(blob,name){var a=document.createElement('a');a.href=URL.create
 function downloadImage(type){makeImage(type,function(blob){if(!blob){message('Could not create quote image.');return;}saveBlob(blob,'itsRide_Quote_'+Date.now()+'.'+(type==='jpeg'?'jpg':'png'));message('Quote image created.');});}
 function shareImage(){makeImage('png',function(blob){if(!blob){message('Could not create quote image.');return;}var file;try{file=new File([blob],'itsRide_Chauffeur_Quote.png',{type:'image/png'});}catch(e){saveBlob(blob,'itsRide_Chauffeur_Quote.png');message('PNG downloaded. Attach it in WhatsApp.');return;}if(navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){navigator.share({title:'itsRide Chauffeur Service Quote',text:'itsRide Limo Toronto quotation',files:[file]}).catch(function(e){if(!e||e.name!=='AbortError'){saveBlob(blob,file.name);message('PNG downloaded.');}});}else{saveBlob(blob,file.name);message('PNG downloaded. Attach it in WhatsApp or Messages.');}});}
 function bind(){
- var ids=['vehicle','route','trip','serviceDate','pickupTime','pax','bags','clientRef','wait','airportMode','airport','meetMode','meet','tolls','parking','discount','gratuity','tax','km','manual','recipient','customFrom','customTo'];
+ var ids=['vehicle','route','trip','serviceDate','pickupTime','pax','bags','clientRef','wait','waitingGrace','airportMode','airport','meetMode','meet','tolls','parking','discount','gratuity','tax','taxGratuity','km','manual','recipient','customFrom','customTo'];
  for(var i=0;i<ids.length;i++){el(ids[i]).addEventListener('change',function(){calculate(false);});el(ids[i]).addEventListener('input',function(){calculate(false);});}
  el('customFrom').addEventListener('input',function(){ADDRESS_SELECTED.customFrom=false;markDistanceStale();});el('customTo').addEventListener('input',function(){ADDRESS_SELECTED.customTo=false;markDistanceStale();});
  el('method').addEventListener('change',methodChanged);el('routeSearch').addEventListener('input',filterRoutes);el('swapBtn').addEventListener('click',swapAddresses);el('distanceBtn').addEventListener('click',function(){calculateDistance(true);});el('calculateBtn').addEventListener('click',async function(){if(el('method').value==='distance'&&num('km')<=0)await calculateDistance(true);calculate(true);});el('resetBtn').addEventListener('click',resetCalc);el('pngBtn').addEventListener('click',function(){downloadImage('png');});el('jpgBtn').addEventListener('click',function(){downloadImage('jpeg');});el('shareBtn').addEventListener('click',shareImage);el('copyBtn').addEventListener('click',copyText);el('waBtn').addEventListener('click',whatsAppText);el('printBtn').addEventListener('click',function(){if(ensureQuote())window.print();});if(location.protocol==='http:'||location.protocol==='https:')el('localWarning').style.display='none';el('quoteRefDisplay').textContent=QUOTE_REF;configureDistanceField();methodChanged();setupAddressAutocomplete();if('serviceWorker' in navigator&&(location.protocol==='http:'||location.protocol==='https:'))navigator.serviceWorker.register('sw.js').catch(function(){});
